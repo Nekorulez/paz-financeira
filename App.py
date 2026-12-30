@@ -422,6 +422,80 @@ with aba_resumo:
         df_conf_exib["Valor"] = df_conf_exib["Valor"].apply(fmt_brl)
         st.dataframe(df_conf_exib, use_container_width=True, hide_index=True)
 
+st.divider()
+    st.markdown("### ✏️ Editar ou Excluir Lançamento")
+
+    if df_trans.empty:
+        st.info("Não há lançamentos para editar ou excluir.")
+    else:
+        # Lista os lançamentos mais recentes primeiro, mantendo o ID original da linha
+        opcoes_edicao = [
+            f"ID {idx} | {row['Data']} | {row['Tipo']} | {fmt_brl(row['Valor'])} | {row['Categoria']} — {row['Descrição']}"
+            for idx, row in df_trans.iloc[::-1].iterrows()
+        ]
+        escolha = st.selectbox(
+            "Selecione o lançamento que deseja corrigir ou remover:",
+            options=opcoes_edicao,
+            key="sel_editar_transacao"
+        )
+        idx_sel = int(escolha.split(" | ")[0].replace("ID ", ""))
+        item_atual = df_trans.loc[idx_sel]
+
+        # Converte a data salva para o formato date_input
+        try:
+            data_atual_obj = datetime.strptime(str(item_atual["Data"]).strip(), "%d/%m/%Y").date()
+        except ValueError:
+            data_atual_obj = date.today()
+
+        tipo_atual = str(item_atual["Tipo"]) if str(item_atual["Tipo"]) in ["Despesa", "Renda"] else "Despesa"
+        idx_tipo = 0 if tipo_atual == "Despesa" else 1
+
+        c_e1, c_e2 = st.columns(2)
+        with c_e1:
+            edit_data = st.date_input("Data", value=data_atual_obj, key=f"ed_data_{idx_sel}")
+            edit_tipo = st.radio("Tipo", ["Despesa", "Renda"], index=idx_tipo, horizontal=True, key=f"ed_tipo_{idx_sel}")
+            edit_valor = st.number_input("Valor (R$)", min_value=0.0, value=float(item_atual["Valor"]), step=10.0, format="%.2f", key=f"ed_val_{idx_sel}")
+        with c_e2:
+            cats_ed = cats_despesas if edit_tipo == "Despesa" else cats_renda
+            cat_atual = str(item_atual["Categoria"])
+            idx_cat = cats_ed.index(cat_atual) if cat_atual in cats_ed else 0
+            edit_cat = st.selectbox("Categoria", options=cats_ed, index=idx_cat, key=f"ed_cat_{idx_sel}")
+            edit_desc = st.text_input("Descrição", value=str(item_atual["Descrição"]), key=f"ed_desc_{idx_sel}")
+
+        col_btn_salvar, col_btn_excluir = st.columns([1, 1])
+
+        with col_btn_salvar:
+            if st.button("💾 Salvar Alteração", type="primary", use_container_width=True):
+                if edit_valor <= 0:
+                    st.error("Informe um valor maior que R$ 0,00.")
+                else:
+                    for col in ["Data", "Tipo", "Descrição", "Categoria"]:
+                        df_trans[col] = df_trans[col].fillna("").astype(str)
+
+                    df_trans.at[idx_sel, "Data"] = edit_data.strftime("%d/%m/%Y")
+                    df_trans.at[idx_sel, "Tipo"] = str(edit_tipo)
+                    df_trans.at[idx_sel, "Valor"] = float(edit_valor)
+                    df_trans.at[idx_sel, "Categoria"] = str(edit_cat)
+                    df_trans.at[idx_sel, "Descrição"] = str(edit_desc).strip() or str(edit_cat)
+
+                    try:
+                        salvar_transacoes(df_trans)
+                        st.success(f"Lançamento **ID {idx_sel}** atualizado com sucesso!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao atualizar na planilha: {e}")
+
+        with col_btn_excluir:
+            confirmar_exclusao = st.checkbox("Confirmar exclusão deste lançamento", key=f"conf_del_{idx_sel}")
+            if st.button("🗑️ Excluir Lançamento", disabled=not confirmar_exclusao, use_container_width=True):
+                df_sem_item = df_trans.drop(index=idx_sel).reset_index(drop=True)
+                try:
+                    salvar_transacoes(df_sem_item)
+                    st.success(f"Lançamento **ID {idx_sel}** excluído com sucesso!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao excluir na planilha: {e}")
+                    
 # ==========================================
 # ABA 3: SALDO INICIAL & PLANEJAMENTO
 # ==========================================
