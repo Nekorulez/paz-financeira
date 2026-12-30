@@ -365,35 +365,7 @@ with aba_lancar:
 
     categorias_disponiveis = cats_despesas if tipo_lancamento == "Despesa" else cats_renda
 
-    with st.form("form_transacao", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        with c1:
-            data_lanc = st.date_input("Data", value=date.today())
-            valor_lanc = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f")
-        with c2:
-            categoria_lanc = st.selectbox("Categoria", options=categorias_disponiveis)
-            descricao_lanc = st.text_input("Descrição", placeholder="Ex.: Supermercado, Conta de luz, Salário...")
-
-        enviado = st.form_submit_button("Salvar Lançamento", type="primary")
-
-        if enviado:
-            if valor_lanc <= 0:
-                st.error("Informe um valor maior que R$ 0,00.")
-            else:
-                novo = pd.DataFrame([{
-                    "Data": data_lanc.strftime("%d/%m/%Y"),
-                    "Tipo": tipo_lancamento,
-                    "Valor": float(valor_lanc),
-                    "Descrição": descricao_lanc.strip() or categoria_lanc,
-                    "Categoria": categoria_lanc
-                }])
-                df_novo = pd.concat([df_trans, novo], ignore_index=True)
-                try:
-                    salvar_transacoes(df_novo)
-                    st.success(f"{tipo_lancamento} de **{fmt_brl(valor_lanc)}** ({categoria_lanc}) salva com sucesso!")
-                except Exception as e:
-                    st.error(f"Erro ao salvar na planilha: {e}")
-
+    
     st.divider()
     st.subheader("Últimos lançamentos registrados")
     if df_trans.empty:
