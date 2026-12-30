@@ -263,4 +263,322 @@ def montar_resumo(df_trans, df_plan, tipo):
     else:
         reais = df_trans[df_trans["Tipo"] == "Renda"].groupby("Categoria", as_index=False)["Valor"].sum()
 
-    reais = reais.rename(columns={"
+    reais = reais.rename(columns={"Valor": "Real"})
+    df_res = pd.merge(cats_plan, reais, on="Categoria", how="outer")
+    df_res["Planejado"] = df_res["Planejado"].fillna(0.0)
+    df_res["Real"] = df_res["Real"].fillna(0.0)
+
+    if tipo == "Despesa":
+        # Positivo = gastou menos que o planejado (bom)
+        df_res["Diferença"] = df_res["Planejado"] - df_res["Real"]
+    else:
+        # Positivo = ganhou mais que o planejado (bom)
+        df_res["Diferença"] = df_res["Real"] - df_res["Planejado"]
+
+    return df_res
+
+
+def colorir_diferenca(val):
+    if val < 0:
+        return "background-color: #FEE2E2; color: #7F1D1D; font-weight: 700;"
+    elif val > 0:
+        return "background-color: #DCFCE7; color: #064E3B; font-weight: 700;"
+    return "color: #082921;"
+
+
+# ==========================================
+# CABEÇALHO E CARREGAMENTO
+# ==========================================
+st.title("💰 Planilha da Paz Financeira")
+
+df_trans = carregar_transacoes()
+df_plan = carregar_planejamento()
+
+# Extrai saldo inicial
+linha_saldo = df_plan[(df_plan["Tipo"] == "Config") & (df_plan["Categoria"] == "Saldo inicial")]
+saldo_inicial = float(linha_saldo["Planejado"].iloc[0]) if not linha_saldo.empty else 0.0
+
+# Listas de categorias atualizadas conforme a aba Planejamento
+cats_despesas = df_plan[df_plan["Tipo"] == "Despesa"]["Categoria"].tolist() or CATEGORIAS_DESPESAS_PADRAO
+cats_renda = df_plan[df_plan["Tipo"] == "Renda"]["Categoria"].tolist() or CATEGORIAS_RENDA_PADRAO
+
+# Menu em 3 abas
+aba_lancar, aba_resumo, aba_planejar = st.tabs([
+    "➕ Lançar Gasto / Renda",
+    "📊 Resumo & Conferência",
+    "⚙️ Saldo Inicial & Planejamento"
+])
+
+# ==========================================
+# ABA 1: LANÇAR GASTO OU RENDA
+# ==========================================
+with aba_lancar:
+    st.subheader("Registrar novo lançamento")
+    tipo_lancamento = st.radio(
+        "Tipo de movimentação",
+        ["Despesa", "Renda"],
+        horizontal=True
+    )
+
+    categorias_disponiveis = cats_despesas if tipo_lancamento == "Despesa" else cats_renda
+
+    # Inicializa o campo em 0,00 (ou zera após salvar com sucesso)
+    if "valor_lanc_txt" not in st.session_state:
+        st.session_state["valor_lanc_txt"] = "0,00"
+    if st.session_state.get("limpar_valor_lanc", False):
+        st.session_state["valor_lanc_txt"] = "0,00"
+        st.session_state["limpar_valor_lanc"] = False
+
+    c1, c2 = st.columns(2)
+    with c1:
+        data_lanc = st.date_input("Data", value=date.today(), key="data_lanc_input")
+        st.text_input(
+            "Valor (R$) — digite só números (ex.: 150 → 1,50)",
+            key="valor_lanc_txt",
+            on_change=formatar_campo_centavos,
+            args=("valor_lanc_txt",)
+        )
+        valor_lanc = texto_para_float_centavos(st.session_state["valor_lanc_txt"])
+        st.caption(f"Valor considerado: **{fmt_brl(valor_lanc)}**")
+    with c2:
+        categoria_lanc = st.selectbox("Categoria", options=categorias_disponiveis, key="cat_lanc_input")
+        descricao_lanc = st.text_input(
+            "Descrição",
+            placeholder="Ex.: Supermercado, Conta de luz, Salário...",
+            key="desc_lanc_input"
+        )
+
+    if st.button("Salvar Lançamento", type="primary"):
+        if valor_lanc <= 0:
+            st.error("Informe um valor maior que R$ 0,00.")
+        else:
+            novo = pd.DataFrame([{
+                "Data": data_lanc.strftime("%d/%m/%Y"),
+                "Tipo": tipo_lancamento,
+                "Valor": float(valor_lanc),
+                "Descrição": descricao_lanc.strip() or categoria_lanc,
+                "Categoria": categoria_lanc
+            }])
+            df_novo = pd.concat([df_trans, novo], ignore_index=True)
+            try:
+                salvar_transacoes(df_novo)
+                st.session_state["limpar_valor_lanc"] = True
+                st.success(f"{tipo_lancamento} de **{fmt_brl(valor_lanc)}** ({categoria_lanc}) salva com sucesso!")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Erro ao salvar na planilha: {e}")
+
+    st.divider()
+    st.subheader("Últimos lançamentos registrados")
+    if df_trans.empty:
+        st.info("Nenhum lançamento cadastrado ainda.")
+    else:
+        df_ultimos = df_trans.iloc[::-1].head(10).copy()
+        df_ultimos["Valor"] = df_ultimos["Valor"].apply(fmt_brl)
+        st.dataframe(df_ultimos, use_container_width=True, hide_index=True)
+
+# ==========================================
+# ABA 2: RESUMO & CONFERÊNCIA
+# ==========================================
+with aba_resumo:
+    col_t, col_b = st.columns([4, 1])
+    with col_t:
+        st.subheader("Resumo do Mês e Conferência")
+    with col_b:
+        if st.button("🔄 Atualizar valores", use_container_width=True):
+            st.cache_data.clear()
+            st.rerun()
+
+    # Totais
+    total_despesas_real = float(df_trans[df_trans["Tipo"] == "Despesa"]["Valor"].sum())
+    total_renda_real = float(df_trans[df_trans["Tipo"] == "Renda"]["Valor"].sum())
+    economia_mes = total_renda_real - total_despesas_real
+    saldo_final = saldo_inicial + economia_mes
+
+    total_despesas_plan = float(df_plan[df_plan["Tipo"] == "Despesa"]["Planejado"].sum())
+    total_renda_plan = float(df_plan[df_plan["Tipo"] == "Renda"]["Planejado"].sum())
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Saldo Inicial", fmt_brl(saldo_inicial))
+    k2.metric("Renda Real", fmt_brl(total_renda_real), delta=f"Plan: {fmt_brl(total_renda_plan)}")
+    k3.metric("Despesas Reais", fmt_brl(total_despesas_real), delta=f"Plan: {fmt_brl(total_despesas_plan)}", delta_color="inverse")
+    k4.metric("Saldo Final", fmt_brl(saldo_final), delta=f"Economia: {fmt_brl(economia_mes)}")
+
+    st.divider()
+
+    # Tabelas Planejado x Real x Diferença
+    col_d, col_r = st.columns(2)
+    with col_d:
+        st.markdown("### Despesas por Categoria")
+        df_res_desp = montar_resumo(df_trans, df_plan, "Despesa")
+        st.dataframe(
+            df_res_desp.style
+            .format({"Planejado": fmt_brl, "Real": fmt_brl, "Diferença": fmt_brl})
+            .map(colorir_diferenca, subset=["Diferença"]),
+            use_container_width=True,
+            hide_index=True
+        )
+
+    with col_r:
+        st.markdown("### Renda por Categoria")
+        df_res_renda = montar_resumo(df_trans, df_plan, "Renda")
+        st.dataframe(
+            df_res_renda.style
+            .format({"Planejado": fmt_brl, "Real": fmt_brl, "Diferença": fmt_brl})
+            .map(colorir_diferenca, subset=["Diferença"]),
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.divider()
+    st.markdown("### Extrato Completo para Conferência")
+    f1, f2, f3 = st.columns(3)
+    with f1:
+        f_tipo = st.multiselect("Filtrar por Tipo", options=["Despesa", "Renda"])
+    with f2:
+        todas_cats = sorted(df_trans["Categoria"].dropna().unique().tolist())
+        f_cat = st.multiselect("Filtrar por Categoria", options=todas_cats)
+    with f3:
+        f_busca = st.text_input("Buscar descrição")
+
+    df_conf = df_trans.copy()
+    if f_tipo:
+        df_conf = df_conf[df_conf["Tipo"].isin(f_tipo)]
+    if f_cat:
+        df_conf = df_conf[df_conf["Categoria"].isin(f_cat)]
+    if f_busca:
+        df_conf = df_conf[df_conf["Descrição"].str.contains(f_busca, case=False, na=False)]
+
+    if df_conf.empty:
+        st.info("Nenhum lançamento encontrado com esses filtros.")
+    else:
+        df_conf_exib = df_conf.iloc[::-1].copy()
+        df_conf_exib["Valor"] = df_conf_exib["Valor"].apply(fmt_brl)
+        st.dataframe(df_conf_exib, use_container_width=True, hide_index=True)
+
+    st.divider()
+    st.markdown("### ✏️ Editar ou Excluir Lançamento")
+
+    if df_trans.empty:
+        st.info("Não há lançamentos para editar ou excluir.")
+    else:
+        # Lista os lançamentos mais recentes primeiro, mantendo o ID original da linha
+        opcoes_edicao = [
+            f"ID {idx} | {row['Data']} | {row['Tipo']} | {fmt_brl(row['Valor'])} | {row['Categoria']} — {row['Descrição']}"
+            for idx, row in df_trans.iloc[::-1].iterrows()
+        ]
+        escolha = st.selectbox(
+            "Selecione o lançamento que deseja corrigir ou remover:",
+            options=opcoes_edicao,
+            key="sel_editar_transacao"
+        )
+        idx_sel = int(escolha.split(" | ")[0].replace("ID ", ""))
+        item_atual = df_trans.loc[idx_sel]
+
+        # Converte a data salva para o formato date_input
+        try:
+            data_atual_obj = datetime.strptime(str(item_atual["Data"]).strip(), "%d/%m/%Y").date()
+        except ValueError:
+            data_atual_obj = date.today()
+
+        tipo_atual = str(item_atual["Tipo"]) if str(item_atual["Tipo"]) in ["Despesa", "Renda"] else "Despesa"
+        idx_tipo = 0 if tipo_atual == "Despesa" else 1
+
+        c_e1, c_e2 = st.columns(2)
+        with c_e1:
+            edit_data = st.date_input("Data", value=data_atual_obj, key=f"ed_data_{idx_sel}")
+            edit_tipo = st.radio("Tipo", ["Despesa", "Renda"], index=idx_tipo, horizontal=True, key=f"ed_tipo_{idx_sel}")
+            edit_valor = st.number_input("Valor (R$)", min_value=0.0, value=float(item_atual["Valor"]), step=10.0, format="%.2f", key=f"ed_val_{idx_sel}")
+        with c_e2:
+            cats_ed = cats_despesas if edit_tipo == "Despesa" else cats_renda
+            cat_atual = str(item_atual["Categoria"])
+            idx_cat = cats_ed.index(cat_atual) if cat_atual in cats_ed else 0
+            edit_cat = st.selectbox("Categoria", options=cats_ed, index=idx_cat, key=f"ed_cat_{idx_sel}")
+            edit_desc = st.text_input("Descrição", value=str(item_atual["Descrição"]), key=f"ed_desc_{idx_sel}")
+
+        col_btn_salvar, col_btn_excluir = st.columns([1, 1])
+
+        with col_btn_salvar:
+            if st.button("💾 Salvar Alteração", type="primary", use_container_width=True):
+                if edit_valor <= 0:
+                    st.error("Informe um valor maior que R$ 0,00.")
+                else:
+                    for col in ["Data", "Tipo", "Descrição", "Categoria"]:
+                        df_trans[col] = df_trans[col].fillna("").astype(str)
+
+                    df_trans.at[idx_sel, "Data"] = edit_data.strftime("%d/%m/%Y")
+                    df_trans.at[idx_sel, "Tipo"] = str(edit_tipo)
+                    df_trans.at[idx_sel, "Valor"] = float(edit_valor)
+                    df_trans.at[idx_sel, "Categoria"] = str(edit_cat)
+                    df_trans.at[idx_sel, "Descrição"] = str(edit_desc).strip() or str(edit_cat)
+
+                    try:
+                        salvar_transacoes(df_trans)
+                        st.success(f"Lançamento **ID {idx_sel}** atualizado com sucesso!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao atualizar na planilha: {e}")
+
+        with col_btn_excluir:
+            confirmar_exclusao = st.checkbox("Confirmar exclusão deste lançamento", key=f"conf_del_{idx_sel}")
+            if st.button("🗑️ Excluir Lançamento", disabled=not confirmar_exclusao, use_container_width=True):
+                df_sem_item = df_trans.drop(index=idx_sel).reset_index(drop=True)
+                try:
+                    salvar_transacoes(df_sem_item)
+                    st.success(f"Lançamento **ID {idx_sel}** excluído com sucesso!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao excluir na planilha: {e}")
+
+# ==========================================
+# ABA 3: SALDO INICIAL & PLANEJAMENTO
+# ==========================================
+with aba_planejar:
+    st.subheader("Configurar Saldo Inicial e Metas Planejadas")
+    st.caption("Edite os valores abaixo e clique em **Salvar Planejamento** para atualizar a aba Resumo automaticamente.")
+
+    novo_saldo_inicial = st.number_input(
+        "Saldo inicial do mês (R$)",
+        value=float(saldo_inicial),
+        step=100.0,
+        format="%.2f"
+    )
+
+    c_pd, c_pr = st.columns(2)
+    with c_pd:
+        st.markdown("#### Planejamento de Despesas")
+        df_edit_desp = df_plan[df_plan["Tipo"] == "Despesa"][["Categoria", "Planejado"]].reset_index(drop=True)
+        df_edit_desp = st.data_editor(
+            df_edit_desp,
+            use_container_width=True,
+            hide_index=True,
+            num_rows="dynamic",
+            key="editor_despesas"
+        )
+
+    with c_pr:
+        st.markdown("#### Planejamento de Renda")
+        df_edit_renda = df_plan[df_plan["Tipo"] == "Renda"][["Categoria", "Planejado"]].reset_index(drop=True)
+        df_edit_renda = st.data_editor(
+            df_edit_renda,
+            use_container_width=True,
+            hide_index=True,
+            num_rows="dynamic",
+            key="editor_renda"
+        )
+
+    if st.button("Salvar Planejamento", type="primary"):
+        df_cfg = pd.DataFrame([{"Tipo": "Config", "Categoria": "Saldo inicial", "Planejado": float(novo_saldo_inicial)}])
+        df_edit_desp["Tipo"] = "Despesa"
+        df_edit_renda["Tipo"] = "Renda"
+
+        df_plan_final = pd.concat(
+            [df_cfg, df_edit_desp[COL_PLANEJAMENTO], df_edit_renda[COL_PLANEJAMENTO]],
+            ignore_index=True
+        )
+        df_plan_final["Planejado"] = pd.to_numeric(df_plan_final["Planejado"], errors="coerce").fillna(0.0)
+        try:
+            salvar_planejamento(df_plan_final)
+            st.success("Saldo inicial e planejamento salvos com sucesso!")
+        except Exception as e:
+            st.error(f"Erro ao salvar planejamento: {e}")
