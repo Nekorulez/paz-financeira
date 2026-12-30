@@ -332,6 +332,21 @@ with aba_lancar:
             key="valor_lanc_txt",
             on_change=formatar_campo_centavos,
             args=("valor_lanc_txt",)
+        )# Inicializa o campo em 0,00 (ou zera após salvar com sucesso)
+    if "valor_lanc_txt" not in st.session_state:
+        st.session_state["valor_lanc_txt"] = "0,00"
+    if st.session_state.get("limpar_valor_lanc", False):
+        st.session_state["valor_lanc_txt"] = "0,00"
+        st.session_state["limpar_valor_lanc"] = False
+
+    c1, c2 = st.columns(2)
+    with c1:
+        data_lanc = st.date_input("Data", value=date.today(), key="data_lanc_input")
+        st.text_input(
+            "Valor (R$) — digite só números (ex.: 150 → 1,50)",
+            key="valor_lanc_txt",
+            on_change=formatar_campo_centavos,
+            args=("valor_lanc_txt",)
         )
         valor_lanc = texto_para_float_centavos(st.session_state["valor_lanc_txt"])
         st.caption(f"Valor considerado: **{fmt_brl(valor_lanc)}**")
@@ -357,12 +372,11 @@ with aba_lancar:
             df_novo = pd.concat([df_trans, novo], ignore_index=True)
             try:
                 salvar_transacoes(df_novo)
-                st.session_state["valor_lanc_txt"] = "0,00"
+                st.session_state["limpar_valor_lanc"] = True
                 st.success(f"{tipo_lancamento} de **{fmt_brl(valor_lanc)}** ({categoria_lanc}) salva com sucesso!")
                 st.rerun()
             except Exception as e:
                 st.error(f"Erro ao salvar na planilha: {e}")
-
     categorias_disponiveis = cats_despesas if tipo_lancamento == "Despesa" else cats_renda
 
     
