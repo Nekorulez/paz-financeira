@@ -24,7 +24,7 @@ st.markdown("""
         max-width: 1200px;
     }
 
-    h1, h2, h3, h4, p, span, label, div, li {
+    h1, h2, h3, h4, p, label, li {
         color: #082921;
     }
     [data-testid="stWidgetLabel"] p,
@@ -35,11 +35,11 @@ st.markdown("""
 
     /* Cartões de KPI */
     [data-testid="stMetric"] {
-        background-color: #FFFFFF;
-        border: 1px solid #C8DDD7;
-        border-radius: 12px;
-        padding: 16px 20px;
-        box-shadow: 0 2px 5px rgba(10, 54, 44, 0.05);
+        background-color: #FFFFFF !important;
+        border: 1px solid #C8DDD7 !important;
+        border-radius: 12px !important;
+        padding: 16px 20px !important;
+        box-shadow: 0 2px 5px rgba(10, 54, 44, 0.05) !important;
     }
     [data-testid="stMetricLabel"] p {
         font-size: 0.92rem !important;
@@ -50,6 +50,19 @@ st.markdown("""
         font-size: 1.85rem !important;
         color: #041A15 !important;
         font-weight: 800 !important;
+    }
+
+    /* Correção do fundo preto nos textos pequenos (Plan / Economia) dos KPIs */
+    [data-testid="stMetricDelta"] {
+        background-color: #E6F4EF !important;
+        border-radius: 6px !important;
+        padding: 2px 8px !important;
+        width: fit-content !important;
+    }
+    [data-testid="stMetricDelta"] * {
+        color: #064E3B !important;
+        fill: #064E3B !important;
+        font-weight: 600 !important;
     }
 
     /* Botão principal */
@@ -64,14 +77,13 @@ st.markdown("""
     .stButton > button[kind="primary"]:hover,
     .stFormSubmitButton > button:hover {
         background-color: #135344 !important;
-        color: #FFFFFF !important;
     }
-    .stButton > button[kind="primary"] p,
-    .stFormSubmitButton > button p {
+    .stButton > button[kind="primary"] *,
+    .stFormSubmitButton > button * {
         color: #FFFFFF !important;
     }
 
-    /* Botão secundário */
+    /* Botão secundário (Atualizar valores) */
     .stButton > button:not([kind="primary"]) {
         background-color: #FFFFFF !important;
         color: #0A362C !important;
@@ -94,24 +106,33 @@ st.markdown("""
         border-bottom: 3px solid #0A362C !important;
     }
 
-    /* Campos de formulário */
+    /* Campos de formulário e menus suspensos (PC e celular) */
     input, textarea, select {
         color: #041A15 !important;
         background-color: #FFFFFF !important;
     }
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="popover"],
+    div[data-baseweb="popover"] > div,
+    ul[data-baseweb="menu"],
+    div[role="listbox"],
+    li[role="option"] {
+        background-color: #FFFFFF !important;
+        color: #082921 !important;
+    }
+    li[role="option"]:hover,
+    li[role="option"][aria-selected="true"] {
+        background-color: #D1FAE5 !important;
+        color: #041A15 !important;
+    }
 
     /* Etiquetas (tags) do multiselect com alto contraste */
-    span[data-baseweb="tag"] {
-        background-color: #D1FAE5 !important;
-        color: #064E3B !important;
-        border: 1px solid #0A362C !important;
-        font-weight: 600 !important;
+    [data-baseweb="tag"] {
+        background-color: #0A362C !important;
     }
-    span[data-baseweb="tag"] span {
-        color: #064E3B !important;
-    }
-    span[data-baseweb="tag"] svg {
-        fill: #064E3B !important;
+    [data-baseweb="tag"] * {
+        color: #FFFFFF !important;
+        fill: #FFFFFF !important;
     }
 </style>
 """, unsafe_allow_html=True)
