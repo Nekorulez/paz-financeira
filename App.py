@@ -422,7 +422,7 @@ with aba_resumo:
         df_conf_exib["Valor"] = df_conf_exib["Valor"].apply(fmt_brl)
         st.dataframe(df_conf_exib, use_container_width=True, hide_index=True)
 
-st.divider()
+    st.divider()
     st.markdown("### ✏️ Editar ou Excluir Lançamento")
 
     if df_trans.empty:
