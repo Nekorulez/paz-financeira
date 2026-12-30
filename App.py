@@ -179,7 +179,22 @@ conn = st.connection("gsheets", type=GSheetsConnection)
 def fmt_brl(valor):
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
+def texto_para_float_centavos(texto):
+    """Converte apenas os dígitos digitados em reais (ex.: '125' -> 1.25)."""
+    digitos = "".join(ch for ch in str(texto) if ch.isdigit())
+    if not digitos:
+        return 0.0
+    return int(digitos) / 100.0
 
+
+def formatar_campo_centavos(chave_session):
+    """Callback que move a vírgula automaticamente a partir dos centavos."""
+    texto_atual = st.session_state.get(chave_session, "")
+    valor_float = texto_para_float_centavos(texto_atual)
+    st.session_state[chave_session] = (
+        f"{valor_float:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    )
+    
 def carregar_transacoes():
     try:
         df = conn.read(worksheet=ABA_TRANSACOES, ttl=0)
@@ -302,6 +317,51 @@ with aba_lancar:
         ["Despesa", "Renda"],
         horizontal=True
     )
+
+    categorias_disponiveis = cats_despesas if tipo_lancamento == "Despesa" else cats_renda
+
+    # Inicializa o campo em 0,00
+    if "valor_lanc_txt" not in st.session_state:
+        st.session_state["valor_lanc_txt"] = "0,00"
+
+    c1, c2 = st.columns(2)
+    with c1:
+        data_lanc = st.date_input("Data", value=date.today(), key="data_lanc_input")
+        st.text_input(
+            "Valor (R$) — digite só números (ex.: 150 → 1,50)",
+            key="valor_lanc_txt",
+            on_change=formatar_campo_centavos,
+            args=("valor_lanc_txt",)
+        )
+        valor_lanc = texto_para_float_centavos(st.session_state["valor_lanc_txt"])
+        st.caption(f"Valor considerado: **{fmt_brl(valor_lanc)}**")
+    with c2:
+        categoria_lanc = st.selectbox("Categoria", options=categorias_disponiveis, key="cat_lanc_input")
+        descricao_lanc = st.text_input(
+            "Descrição",
+            placeholder="Ex.: Supermercado, Conta de luz, Salário...",
+            key="desc_lanc_input"
+        )
+
+    if st.button("Salvar Lançamento", type="primary"):
+        if valor_lanc <= 0:
+            st.error("Informe um valor maior que R$ 0,00.")
+        else:
+            novo = pd.DataFrame([{
+                "Data": data_lanc.strftime("%d/%m/%Y"),
+                "Tipo": tipo_lancamento,
+                "Valor": float(valor_lanc),
+                "Descrição": descricao_lanc.strip() or categoria_lanc,
+                "Categoria": categoria_lanc
+            }])
+            df_novo = pd.concat([df_trans, novo], ignore_index=True)
+            try:
+                salvar_transacoes(df_novo)
+                st.session_state["valor_lanc_txt"] = "0,00"
+                st.success(f"{tipo_lancamento} de **{fmt_brl(valor_lanc)}** ({categoria_lanc}) salva com sucesso!")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Erro ao salvar na planilha: {e}")
 
     categorias_disponiveis = cats_despesas if tipo_lancamento == "Despesa" else cats_renda
 
